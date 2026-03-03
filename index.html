@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Factory Productivity Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f6f9;
+            margin: 0;
+            padding: 10px;
+            overflow: hidden;
+        }
+
+        h1 {
+            text-align: center;
+            font-size: 18px;
+            margin-bottom: 5px;
+        }
+
+        .section-title {
+            font-size: 14px;
+            margin: 6px 0;
+        }
+
+        .cards-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 6px;
+        }
+
+        .card {
+            background: white;
+            padding: 8px;
+            border-radius: 6px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+
+        .summary-card {
+            width: 32%;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 5px;
+            margin-bottom: 6px;
+        }
+
+        .small-card {
+            font-size: 11px;
+        }
+
+        .small-card strong {
+            font-size: 13px;
+        }
+
+        .filters {
+            text-align: center;
+            font-size: 12px;
+            margin-bottom: 6px;
+        }
+
+        select {
+            padding: 3px;
+            font-size: 11px;
+        }
+
+        .charts {
+            display: flex;
+            gap: 6px;
+            height: 250px;
+        }
+
+        .chart-box {
+            flex: 1;
+            background: white;
+            padding: 6px;
+            border-radius: 6px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+        }
+
+        canvas {
+            width: 100% !important;
+            height: 100% !important;
+        }
+    </style>
+</head>
+
+<body>
+
+<h1>Factory Productivity Dashboard</h1>
+
+<!-- Factory Summary -->
+<div class="cards-row">
+    <div class="card summary-card">
+        <div>Total Events</div>
+        <strong id="totalEvents"></strong>
+    </div>
+    <div class="card summary-card">
+        <div>Utilization %</div>
+        <strong id="utilization"></strong>
+    </div>
+    <div class="card summary-card">
+        <div>Total Units</div>
+        <strong id="totalUnits"></strong>
+    </div>
+</div>
+
+<!-- Worker Cards -->
+<div class="section-title">Workers</div>
+<div class="grid" id="workerCards"></div>
+
+<!-- Workstation Cards -->
+<div class="section-title">Workstations</div>
+<div class="grid" id="wsCards"></div>
+
+<!-- Filters -->
+<div class="filters">
+    Worker:
+    <select id="workerFilter"></select>
+    Workstation:
+    <select id="wsFilter"></select>
+</div>
+
+<!-- Charts -->
+<div class="charts">
+    <div class="chart-box">
+        <canvas id="workerChart"></canvas>
+    </div>
+    <div class="chart-box">
+        <canvas id="workstationChart"></canvas>
+    </div>
+</div>
+
+<script>
+let workerChart;
+let workstationChart;
+let globalData;
+
+async function loadData() {
+    const response = await fetch("http://127.0.0.1:8000/metrics");
+    const data = await response.json();
+    globalData = data;
+
+    document.getElementById("totalEvents").innerText = data.total_events;
+    document.getElementById("utilization").innerText = data.utilization_percent + "%";
+    document.getElementById("totalUnits").innerText = data.total_units_produced;
+
+    renderWorkerCards(data.worker_metrics);
+    renderWSCards(data.workstation_metrics);
+    populateFilters(data);
+    renderCharts();
+}
+
+function renderWorkerCards(workers) {
+    const container = document.getElementById("workerCards");
+    container.innerHTML = "";
+    workers.forEach(w => {
+        container.innerHTML += `
+            <div class="card small-card">
+                <div>${w.worker_name}</div>
+                <div>Util: ${w.utilization}%</div>
+                <strong>${w.units} units</strong>
+            </div>
+        `;
+    });
+}
+
+function renderWSCards(workstations) {
+    const container = document.getElementById("wsCards");
+    container.innerHTML = "";
+    workstations.forEach(ws => {
+        container.innerHTML += `
+            <div class="card small-card">
+                <div>${ws.workstation_name}</div>
+                <div>Util: ${ws.utilization}%</div>
+                <strong>${ws.units} units</strong>
+            </div>
+        `;
+    });
+}
+
+function populateFilters(data) {
+    const workerSelect = document.getElementById("workerFilter");
+    const wsSelect = document.getElementById("wsFilter");
+
+    workerSelect.innerHTML = "<option value='all'>All</option>";
+    wsSelect.innerHTML = "<option value='all'>All</option>";
+
+    data.worker_metrics.forEach(w => {
+        workerSelect.innerHTML += `<option value="${w.worker_name}">${w.worker_name}</option>`;
+    });
+
+    data.workstation_metrics.forEach(ws => {
+        wsSelect.innerHTML += `<option value="${ws.workstation_name}">${ws.workstation_name}</option>`;
+    });
+}
+
+function renderCharts() {
+    const selectedWorker = document.getElementById("workerFilter").value;
+    const selectedWS = document.getElementById("wsFilter").value;
+
+    let workerData = globalData.worker_metrics;
+    let wsData = globalData.workstation_metrics;
+
+    if (selectedWorker !== "all") {
+        workerData = workerData.filter(w => w.worker_name === selectedWorker);
+    }
+
+    if (selectedWS !== "all") {
+        wsData = wsData.filter(ws => ws.workstation_name === selectedWS);
+    }
+
+    if (workerChart) workerChart.destroy();
+    if (workstationChart) workstationChart.destroy();
+
+    workerChart = new Chart(document.getElementById("workerChart"), {
+        type: "bar",
+        data: {
+            labels: workerData.map(w => w.worker_name),
+            datasets: [{
+                label: "Worker Units",
+                data: workerData.map(w => w.units),
+                backgroundColor: "rgba(54,162,235,0.6)"
+            }]
+        },
+        options: { maintainAspectRatio: false }
+    });
+
+    workstationChart = new Chart(document.getElementById("workstationChart"), {
+        type: "bar",
+        data: {
+            labels: wsData.map(ws => ws.workstation_name),
+            datasets: [{
+                label: "Workstation Units",
+                data: wsData.map(ws => ws.units),
+                backgroundColor: "rgba(255,159,64,0.6)"
+            }]
+        },
+        options: { maintainAspectRatio: false }
+    });
+}
+
+document.getElementById("workerFilter").addEventListener("change", renderCharts);
+document.getElementById("wsFilter").addEventListener("change", renderCharts);
+
+loadData();
+</script>
+
+</body>
+</html>
